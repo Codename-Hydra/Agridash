@@ -1,0 +1,242 @@
+<script>
+  document.addEventListener("DOMContentLoaded", function() {
+    setupDefaultDate(); // Fitur Auto-Date (Memastikan selalu diisi hari ini)
+    fetchSummary();
+  });
+
+  function setupDefaultDate() {
+    var today = new Date();
+    var offsetMs = today.getTimezoneOffset() * 60000; 
+    var localDate = new Date(today.getTime() - offsetMs).toISOString().split('T')[0];
+    document.getElementById("tanggal").value = localDate;
+  }
+
+  // LOGIC: TAB NAVIGATION
+  function switchTab(tabId, btnElement) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+      var targetTab = document.getElementById(tabId);
+      if (targetTab) targetTab.classList.add('active');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+          btn.classList.remove('text-emerald-600', 'scale-105');
+          btn.classList.add('text-slate-400');
+          var icon = btn.querySelector('ion-icon');
+          if(icon.getAttribute('name').includes('grid')) icon.setAttribute('name', 'grid-outline');
+          if(icon.getAttribute('name').includes('analytics')) icon.setAttribute('name', 'analytics-outline');
+      });
+
+      btnElement.classList.remove('text-slate-400');
+      btnElement.classList.add('text-emerald-600', 'scale-105');
+      
+      var activeIcon = btnElement.querySelector('ion-icon');
+      if(activeIcon.getAttribute('name').includes('grid')) activeIcon.setAttribute('name', 'grid');
+      if(activeIcon.getAttribute('name').includes('analytics')) activeIcon.setAttribute('name', 'analytics');
+
+      // Jika membuka tab history/laporan, otomotias refresh chart
+      if(tabId === 'tab-history') {
+          renderChart();
+      }
+  }
+
+  // LOGIC: DYNAMIC DROPDOWN
+  function toggleDetailFields() {
+      var kat = document.getElementById("kategori").value;
+      var detailBox = document.getElementById("detailSelectors");
+      var lblBahan = document.getElementById("lblBahan");
+
+      if (!kat || kat === "") {
+          detailBox.classList.add("hidden");
+          return;
+      }
+      
+      detailBox.classList.remove("hidden");
+      if (kat.includes("Pemupukan")) {
+          lblBahan.innerText = "Jenis Pupuk Dasar/Cair";
+      } else if (kat.includes("Semprot")) {
+          lblBahan.innerText = "Jenis Pestisida/Obat";
+      } else {
+          lblBahan.innerText = "Item Terkait";
+      }
+  }
+
+  // LOGIC: FETCH DASHBOARD FINANCE CARDS
+  function fetchSummary() {
+      google.script.run
+        .withSuccessHandler(function(res) {
+            document.getElementById('valPemasukan').innerText = 'Rp ' + res.pemasukan.toLocaleString('id-ID');
+            document.getElementById('valPengeluaran').innerText = 'Rp ' + res.pengeluaran.toLocaleString('id-ID');
+        })
+        .getSummary();
+  }
+
+  // LOGIC: SUBMIT FORM DATA
+  function handleFormSubmit(formElement) {
+    event.preventDefault(); 
+    
+    Swal.fire({
+      title: 'Menyimpan Log...',
+      allowOutsideClick: false,
+      didOpen: () => { Swal.showLoading(); }
+    });
+
+    var tgl = document.getElementById("tanggal").value;
+    var kat = document.getElementById("kategori").value;
+    var biayaRaw = document.getElementById("biaya").value;
+    
+    var komoditas = document.getElementById("selTanaman").value;
+    var bahan = document.getElementById("selBahan").value;
+    var catatan = document.getElementById("detail_text").value;
+    
+    var arrDetail = [];
+    if(komoditas && komoditas !== "-") arrDetail.push(komoditas);
+    if(kat && kat.includes("Panen")) arrDetail = []; 
+    if(bahan && bahan !== "-") arrDetail.push(bahan);
+    if(catatan) arrDetail.push(catatan);
+    var finalDetail = arrDetail.join(" | ");
+
+    var payload = {
+        tanggal: tgl,
+        kategori: kat,
+        detail: finalDetail || "-", 
+        biaya: biayaRaw || 0
+    };
+
+    google.script.run
+      .withSuccessHandler(function(response) {
+        Swal.fire({
+            icon: 'success',
+            title: 'Berhasil Disimpan!',
+            text: 'Data masuk ke database utama.',
+            confirmButtonColor: '#10b981',
+            timer: 2000
+        });
+
+        formElement.reset();   
+        setupDefaultDate();    
+        toggleDetailFields(); 
+        fetchSummary(); 
+        
+        // Refresh Grafik jika ada instance yg jalan
+        if (myChartInstance) renderChart(true);
+      })
+      .withFailureHandler(function(error) {
+        Swal.fire({
+            icon: 'error',
+            title: 'Ups, Gagal',
+            text: error.message,
+            confirmButtonColor: '#ef4444'
+        });
+      })
+      .saveLog(payload); 
+  }
+
+  // ============================================
+  // LOGIC: CHART.JS Laporan Visual Pemasukan
+  // ============================================
+  var myChartInstance = null; // Menyimpan status render canvas grafik
+
+  function renderChart(isSilentRefresh = false) {
+      var ctx = document.getElementById('harvestChart');
+      if (!ctx) return;
+
+      // Agar tidak muncul popup double waktu silent refresh (misal habis submit form)
+      if (!isSilentRefresh) {
+          Swal.fire({
+              title: 'Memuat Grafik...',
+              allowOutsideClick: false,
+              didOpen: () => { Swal.showLoading(); }
+          });
+      }
+
+      // Memanggil fungsi baru di Code.gs
+      google.script.run
+        .withSuccessHandler(function(response) {
+            if (!isSilentRefresh) Swal.close();
+            
+            // Hapus instance sebelumnya di memori jika ada agar tidak double tindih
+            if (myChartInstance != null) {
+                myChartInstance.destroy();
+            }
+
+            // Inisialisasi library Chart.JS
+            myChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: response.labels, // Data Hari/Bulan
+                    datasets: [{
+                        label: 'Nilai Panen',
+                        data: response.dataset, // Data Harga/Uang
+                        borderColor: '#10b981', // warna emerald green Tailwind
+                        backgroundColor: 'rgba(16, 185, 129, 0.2)', // hijau transparan
+                        borderWidth: 2,
+                        fill: true,
+                        pointBackgroundColor: '#ffffff',
+                        pointBorderColor: '#10b981',
+                        pointHoverBackgroundColor: '#10b981',
+                        pointHoverBorderColor: '#ffffff',
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        tension: 0.3 // curva line chart supaya melengkung halus
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: '#f1f5f9', drawBorder: false }, // warna tailwind slate-100
+                            ticks: {
+                                color: '#64748b', // slate-500
+                                font: { size: 10 },
+                                callback: function(value) {
+                                    // Memendekkan digit 10.000 menjadi 10k dll untuk mobile view
+                                    if(value >= 1000000) return (value/1000000).toFixed(1) + 'M';
+                                    if(value >= 1000) return (value/1000).toFixed(0) + 'k';
+                                    return value;
+                                }
+                            }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: {
+                                color: '#64748b',
+                                font: { size: 10 }
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: { display: false }, // Sembunyikan label legend standar
+                        tooltip: {
+                            backgroundColor: 'rgba(15, 23, 42, 0.9)', // slate-900 transparent
+                            titleFont: { size: 12 },
+                            bodyFont: { size: 13, weight: 'bold' },
+                            padding: 10,
+                            callbacks: {
+                                label: function(context) {
+                                    return ' Rp ' + context.parsed.y.toLocaleString('id-ID');
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Tampilkan state empty jika tidak ada data
+            if(response.labels.length === 0) {
+               ctx.style.display = 'none'; // Sembunyikan jika kosong, tapi beri alert via text
+               ctx.insertAdjacentHTML('afterend', '<p id="emptyChartTxt" class="text-xs text-center mt-5 text-slate-400">Belum ada data penjualan / panen.</p>');
+            } else {
+               var emptyTxt = document.getElementById('emptyChartTxt');
+               if (emptyTxt) emptyTxt.remove();
+               ctx.style.display = 'block';
+            }
+        })
+        .withFailureHandler(function(err){
+            if (!isSilentRefresh) {
+                Swal.fire('Error', 'Gagal memuat grafik: ' + err.message, 'error');
+            }
+        })
+        .getHarvestData(); 
+  }
+</script>

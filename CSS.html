@@ -1,0 +1,43 @@
+<!-- Tailwind via CDN -->
+<script src="https://cdn.tailwindcss.com"></script>
+
+<style>
+  html {
+     -webkit-tap-highlight-color: transparent; /* Menghapus highlight biru saat tap di HP */
+  }
+
+  body {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+  
+  /* Mekanisme Tabs Switch */
+  .tab-content {
+      display: none;
+      animation: fadeIn 0.4s ease;
+  }
+  .tab-content.active {
+      display: block;
+  }
+
+  /* Animasi Transisi Halus */
+  @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Kustomisasi Scrollbar (jika konten overflow) */
+  ::-webkit-scrollbar {
+      width: 4px;
+  }
+  ::-webkit-scrollbar-thumb {
+      background: #e2e8f0;
+      border-radius: 10px;
+  }
+
+  /* Fix untuk Sweetalert di layer tinggi */
+  .swal2-container {
+      z-index: 9999 !important;
+  }
+</style>
